@@ -20,6 +20,7 @@ env:
   TF_IN_AUTOMATION: "true"
   TF_INPUT: "false"
 
+  # Terraform variables
   TF_VAR_aws_region: ${{ vars.AWS_REGION }}
   TF_VAR_environment: ${{ vars.ENVIRONMENT }}
   TF_VAR_project_name: ${{ vars.PROJECT_NAME }}
@@ -29,15 +30,25 @@ env:
   TF_VAR_instance_type: ${{ vars.INSTANCE_TYPE }}
 
 jobs:
+
+  # ==========================================
+  # JOB 1: TERRAFORM PLAN
+  # ==========================================
+
   terraform-plan:
     name: Terraform Format, Validate and Plan
     runs-on: ubuntu-latest
+
+    permissions:
+      id-token: write
+      contents: read
 
     defaults:
       run:
         shell: bash
 
     steps:
+
       - name: Checkout Repository
         uses: actions/checkout@v4
 
@@ -46,9 +57,8 @@ jobs:
         with:
           terraform_version: "1.10.5"
 
-      # Diagnostic: prints claims only, never the OIDC token.
+      # Diagnose GitHub OIDC identity
       - name: Debug GitHub OIDC Claims
-        shell: bash
         run: |
           set -euo pipefail
 
@@ -56,9 +66,7 @@ jobs:
             -H "Authorization: bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" \
             "${ACTIONS_ID_TOKEN_REQUEST_URL}&audience=sts.amazonaws.com")
 
-          TOKEN=$(python3 -c \
-            'import json,sys; print(json.load(sys.stdin)["value"])' \
-            <<< "$RESPONSE")
+          TOKEN=$(echo "$RESPONSE" | jq -r '.value')
 
           TOKEN="$TOKEN" python3 - <<'PY'
           import os
@@ -71,7 +79,6 @@ jobs:
 
           claims = json.loads(base64.urlsafe_b64decode(payload))
 
-          print("GitHub OIDC claims:")
           print(json.dumps({
               "iss": claims.get("iss"),
               "aud": claims.get("aud"),
@@ -79,6 +86,7 @@ jobs:
           }, indent=2))
           PY
 
+      # AWS OIDC authentication
       - name: Configure AWS Credentials
         uses: aws-actions/configure-aws-credentials@v4
         with:
@@ -119,17 +127,26 @@ jobs:
             tfplan.txt
           retention-days: 1
 
+  # ==========================================
+  # JOB 2: APPROVAL AND TERRAFORM APPLY
+  # ==========================================
+
   terraform-apply:
     name: Approval and Terraform Apply
     needs: terraform-plan
     runs-on: ubuntu-latest
     environment: production
 
+    permissions:
+      id-token: write
+      contents: read
+
     defaults:
       run:
         shell: bash
 
     steps:
+
       - name: Checkout Repository
         uses: actions/checkout@v4
 
@@ -138,9 +155,8 @@ jobs:
         with:
           terraform_version: "1.10.5"
 
-      # Diagnostic for the production environment subject.
+      # Diagnose production environment identity
       - name: Debug GitHub OIDC Claims
-        shell: bash
         run: |
           set -euo pipefail
 
@@ -148,9 +164,7 @@ jobs:
             -H "Authorization: bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" \
             "${ACTIONS_ID_TOKEN_REQUEST_URL}&audience=sts.amazonaws.com")
 
-          TOKEN=$(python3 -c \
-            'import json,sys; print(json.load(sys.stdin)["value"])' \
-            <<< "$RESPONSE")
+          TOKEN=$(echo "$RESPONSE" | jq -r '.value')
 
           TOKEN="$TOKEN" python3 - <<'PY'
           import os
@@ -163,7 +177,6 @@ jobs:
 
           claims = json.loads(base64.urlsafe_b64decode(payload))
 
-          print("GitHub OIDC claims:")
           print(json.dumps({
               "iss": claims.get("iss"),
               "aud": claims.get("aud"),
@@ -201,8 +214,10 @@ jobs:
 
       - name: Terraform Outputs
         run: |
+          echo "========== TERRAFORM OUTPUTS =========="
           terraform output
-          echo "Application URL:"
+
+          echo "========== APPLICATION URL =========="
           terraform output -raw application_url
 
       - name: Validate Infrastructure
@@ -210,37 +225,52 @@ jobs:
           set -euo pipefail
 
           echo "Checking EC2 instance..."
+
           INSTANCE_ID=$(terraform output -raw ec2_instance_id)
 
-          aws ec2 describe-instances \
+          INSTANCE_STATE=$(aws ec2 describe-instances \
             --instance-ids "$INSTANCE_ID" \
             --query 'Reservations[0].Instances[0].State.Name' \
-            --output text
+            --output text)
+
+          echo "EC2 State: $INSTANCE_STATE"
+
+          if [ "$INSTANCE_STATE" != "running" ]; then
+            echo "EC2 instance is not running"
+            exit 1
+          fi
 
           echo "Checking Elastic IP..."
+
           EIP=$(terraform output -raw elastic_ip)
 
           aws ec2 describe-addresses \
             --public-ips "$EIP"
 
           echo "Checking S3 bucket..."
+
           BUCKET=$(terraform output -raw s3_bucket_name)
 
           aws s3api head-bucket \
             --bucket "$BUCKET"
 
           echo "Checking web server..."
+
           URL=$(terraform output -raw application_url)
 
           for attempt in {1..18}; do
-            if curl --fail --silent --show-error \
+
+            if curl --fail --silent \
               --max-time 10 "$URL" > /dev/null; then
+
               echo "Website is accessible: $URL"
               exit 0
+
             fi
 
             echo "Waiting for Nginx... attempt $attempt"
             sleep 10
+
           done
 
           echo "Website validation failed"
