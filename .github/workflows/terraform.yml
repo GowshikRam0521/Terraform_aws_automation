@@ -29,7 +29,6 @@ env:
   TF_VAR_public_subnet_1_cidr: ${{ vars.PUBLIC_SUBNET_1_CIDR }}
   TF_VAR_public_subnet_2_cidr: ${{ vars.PUBLIC_SUBNET_2_CIDR }}
   TF_VAR_instance_type: ${{ vars.INSTANCE_TYPE }}
-  TF_VAR_ami_id: ${{ vars.AMI_ID }}
 
 jobs:
 
