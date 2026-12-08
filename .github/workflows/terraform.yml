@@ -1,0 +1,218 @@
+
+name: Terraform AWS Infrastructure Deployment
+
+on:
+  push:
+    branches:
+      - main
+
+  workflow_dispatch:
+
+permissions:
+  id-token: write
+  contents: read
+
+concurrency:
+  group: terraform-production
+  cancel-in-progress: false
+
+env:
+  AWS_REGION: ${{ vars.AWS_REGION }}
+  TF_IN_AUTOMATION: true
+  TF_INPUT: false
+
+jobs:
+
+  # ==================================
+  # JOB 1: TERRAFORM PLAN
+  # ==================================
+
+  terraform-plan:
+
+    name: Terraform Format, Validate and Plan
+
+    runs-on: ubuntu-latest
+
+    defaults:
+      run:
+        shell: bash
+
+    steps:
+
+      # STEP 1: Checkout
+
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      # STEP 2: Setup Terraform
+
+      - name: Setup Terraform
+        uses: hashicorp/setup-terraform@v3
+
+      # STEP 3: Configure AWS OIDC
+
+      - name: Configure AWS Credentials
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ vars.AWS_ROLE_ARN }}
+          aws-region: ${{ vars.AWS_REGION }}
+
+      # STEP 4: Terraform Format
+
+      - name: Terraform Format
+        run: terraform fmt -check -recursive
+
+      # STEP 5: Terraform Init
+
+      - name: Terraform Init
+        run: |
+          terraform init \
+            -backend-config="bucket=${{ vars.TF_STATE_BUCKET }}" \
+            -backend-config="key=${{ vars.TF_STATE_KEY }}" \
+            -backend-config="region=${{ vars.AWS_REGION }}" \
+            -backend-config="encrypt=true" \
+            -backend-config="use_lockfile=true"
+
+      # STEP 6: Terraform Validate
+
+      - name: Terraform Validate
+        run: terraform validate
+
+      # STEP 7: Terraform Plan
+
+      - name: Terraform Plan
+        run: terraform plan -out=tfplan
+
+      # STEP 8: Upload Plan Artifact
+
+      - name: Upload Terraform Plan
+        uses: actions/upload-artifact@v4
+        with:
+          name: terraform-plan
+          path: tfplan
+          retention-days: 1
+
+  # ==================================
+  # JOB 2: APPROVAL AND APPLY
+  # ==================================
+
+  terraform-apply:
+
+    name: Approval and Terraform Apply
+
+    needs: terraform-plan
+
+    runs-on: ubuntu-latest
+
+    environment: production
+
+    defaults:
+      run:
+        shell: bash
+
+    steps:
+
+      # STEP 1: Checkout Repository
+
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      # STEP 2: Setup Terraform
+
+      - name: Setup Terraform
+        uses: hashicorp/setup-terraform@v3
+
+      # STEP 3: Configure AWS Credentials
+
+      - name: Configure AWS Credentials
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ vars.AWS_ROLE_ARN }}
+          aws-region: ${{ vars.AWS_REGION }}
+
+      # STEP 4: Download Terraform Plan
+
+      - name: Download Terraform Plan
+        uses: actions/download-artifact@v4
+        with:
+          name: terraform-plan
+          path: .
+
+      # STEP 5: Terraform Init
+
+      - name: Terraform Init
+        run: |
+          terraform init \
+            -backend-config="bucket=${{ vars.TF_STATE_BUCKET }}" \
+            -backend-config="key=${{ vars.TF_STATE_KEY }}" \
+            -backend-config="region=${{ vars.AWS_REGION }}" \
+            -backend-config="encrypt=true" \
+            -backend-config="use_lockfile=true"
+
+      # STEP 6: Apply Approved Plan
+
+      - name: Terraform Apply
+        run: terraform apply -auto-approve tfplan
+
+      # STEP 7: Terraform Outputs
+
+      - name: Terraform Outputs
+        run: |
+          echo "VPC ID:"
+          terraform output -raw vpc_id
+
+          echo "EC2 Instance ID:"
+          terraform output -raw ec2_instance_id
+
+          echo "Elastic IP:"
+          terraform output -raw elastic_ip
+
+          echo "Application URL:"
+          terraform output -raw application_url
+
+          echo "S3 Bucket:"
+          terraform output -raw s3_bucket_name
+
+      # STEP 8: Validate Infrastructure
+
+      - name: Validate Infrastructure
+        run: |
+          echo "Checking EC2 instance..."
+
+          INSTANCE_ID=$(terraform output -raw ec2_instance_id)
+
+          aws ec2 describe-instances \
+            --instance-ids "$INSTANCE_ID" \
+            --query 'Reservations[0].Instances[0].State.Name' \
+            --output text
+
+          echo "Checking Elastic IP..."
+
+          EIP=$(terraform output -raw elastic_ip)
+
+          aws ec2 describe-addresses \
+            --public-ips "$EIP"
+
+          echo "Checking S3 bucket..."
+
+          BUCKET=$(terraform output -raw s3_bucket_name)
+
+          aws s3api head-bucket \
+            --bucket "$BUCKET"
+
+          echo "Checking web server..."
+
+          URL=$(terraform output -raw application_url)
+
+          for attempt in {1..18}; do
+            if curl --fail --silent "$URL" > /dev/null; then
+              echo "Website is accessible: $URL"
+              exit 0
+            fi
+
+            echo "Waiting for Nginx... attempt $attempt"
+            sleep 10
+          done
+
+          echo "Website validation failed"
+          exit 1
