@@ -21,6 +21,16 @@ env:
   TF_IN_AUTOMATION: true
   TF_INPUT: false
 
+  # Terraform variable mappings
+  TF_VAR_aws_region: ${{ vars.AWS_REGION }}
+  TF_VAR_environment: ${{ vars.ENVIRONMENT }}
+  TF_VAR_project_name: ${{ vars.PROJECT_NAME }}
+  TF_VAR_vpc_cidr: ${{ vars.VPC_CIDR }}
+  TF_VAR_public_subnet_1_cidr: ${{ vars.PUBLIC_SUBNET_1_CIDR }}
+  TF_VAR_public_subnet_2_cidr: ${{ vars.PUBLIC_SUBNET_2_CIDR }}
+  TF_VAR_instance_type: ${{ vars.INSTANCE_TYPE }}
+  TF_VAR_ami_id: ${{ vars.AMI_ID }}
+
 jobs:
 
   # ==================================
@@ -48,21 +58,28 @@ jobs:
 
       - name: Setup Terraform
         uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: "1.10.5"
 
       # STEP 3: Configure AWS OIDC
 
       - name: Configure AWS Credentials
         uses: aws-actions/configure-aws-credentials@v4
         with:
-          role-to-assume: ${{ vars.AWS_ROLE_ARN }}
+          role-to-assume: ${{ secrets.AWS_ROLE_ARN }}
           aws-region: ${{ vars.AWS_REGION }}
 
-      # STEP 4: Terraform Format
+      # STEP 4: Verify AWS Identity
+
+      - name: Verify AWS Identity
+        run: aws sts get-caller-identity
+
+      # STEP 5: Terraform Format
 
       - name: Terraform Format
         run: terraform fmt -check -recursive
 
-      # STEP 5: Terraform Init
+      # STEP 6: Terraform Init
 
       - name: Terraform Init
         run: |
@@ -73,23 +90,30 @@ jobs:
             -backend-config="encrypt=true" \
             -backend-config="use_lockfile=true"
 
-      # STEP 6: Terraform Validate
+      # STEP 7: Terraform Validate
 
       - name: Terraform Validate
         run: terraform validate
 
-      # STEP 7: Terraform Plan
+      # STEP 8: Terraform Plan
 
       - name: Terraform Plan
-        run: terraform plan -out=tfplan
+        run: terraform plan -input=false -out=tfplan
 
-      # STEP 8: Upload Plan Artifact
+      # STEP 9: Generate Readable Plan
+
+      - name: Generate Terraform Plan Report
+        run: terraform show -no-color tfplan > tfplan.txt
+
+      # STEP 10: Upload Plan Artifact
 
       - name: Upload Terraform Plan
         uses: actions/upload-artifact@v4
         with:
           name: terraform-plan
-          path: tfplan
+          path: |
+            tfplan
+            tfplan.txt
           retention-days: 1
 
   # ==================================
@@ -121,16 +145,23 @@ jobs:
 
       - name: Setup Terraform
         uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: "1.10.5"
 
       # STEP 3: Configure AWS Credentials
 
       - name: Configure AWS Credentials
         uses: aws-actions/configure-aws-credentials@v4
         with:
-          role-to-assume: ${{ vars.AWS_ROLE_ARN }}
+          role-to-assume: ${{ secrets.AWS_ROLE_ARN }}
           aws-region: ${{ vars.AWS_REGION }}
 
-      # STEP 4: Download Terraform Plan
+      # STEP 4: Verify AWS Identity
+
+      - name: Verify AWS Identity
+        run: aws sts get-caller-identity
+
+      # STEP 5: Download Terraform Plan
 
       - name: Download Terraform Plan
         uses: actions/download-artifact@v4
@@ -138,7 +169,7 @@ jobs:
           name: terraform-plan
           path: .
 
-      # STEP 5: Terraform Init
+      # STEP 6: Terraform Init
 
       - name: Terraform Init
         run: |
@@ -149,12 +180,12 @@ jobs:
             -backend-config="encrypt=true" \
             -backend-config="use_lockfile=true"
 
-      # STEP 6: Apply Approved Plan
+      # STEP 7: Apply Approved Plan
 
       - name: Terraform Apply
-        run: terraform apply -auto-approve tfplan
+        run: terraform apply -input=false tfplan
 
-      # STEP 7: Terraform Outputs
+      # STEP 8: Terraform Outputs
 
       - name: Terraform Outputs
         run: |
@@ -173,7 +204,7 @@ jobs:
           echo "S3 Bucket:"
           terraform output -raw s3_bucket_name
 
-      # STEP 8: Validate Infrastructure
+      # STEP 9: Validate Infrastructure
 
       - name: Validate Infrastructure
         run: |
@@ -205,13 +236,18 @@ jobs:
           URL=$(terraform output -raw application_url)
 
           for attempt in {1..18}; do
-            if curl --fail --silent "$URL" > /dev/null; then
+
+            if curl --fail --silent --show-error \
+              --max-time 10 "$URL" > /dev/null; then
+
               echo "Website is accessible: $URL"
               exit 0
+
             fi
 
             echo "Waiting for Nginx... attempt $attempt"
             sleep 10
+
           done
 
           echo "Website validation failed"
