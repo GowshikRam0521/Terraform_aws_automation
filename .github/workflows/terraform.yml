@@ -5,7 +5,6 @@ on:
   push:
     branches:
       - main
-
   workflow_dispatch:
 
 permissions:
@@ -18,10 +17,9 @@ concurrency:
 
 env:
   AWS_REGION: ${{ vars.AWS_REGION }}
-  TF_IN_AUTOMATION: true
-  TF_INPUT: false
+  TF_IN_AUTOMATION: "true"
+  TF_INPUT: "false"
 
-  # Terraform variable mappings
   TF_VAR_aws_region: ${{ vars.AWS_REGION }}
   TF_VAR_environment: ${{ vars.ENVIRONMENT }}
   TF_VAR_project_name: ${{ vars.PROJECT_NAME }}
@@ -31,15 +29,8 @@ env:
   TF_VAR_instance_type: ${{ vars.INSTANCE_TYPE }}
 
 jobs:
-
-  # ==================================
-  # JOB 1: TERRAFORM PLAN
-  # ==================================
-
   terraform-plan:
-
     name: Terraform Format, Validate and Plan
-
     runs-on: ubuntu-latest
 
     defaults:
@@ -47,38 +38,59 @@ jobs:
         shell: bash
 
     steps:
-
-      # STEP 1: Checkout
-
       - name: Checkout Repository
         uses: actions/checkout@v4
-
-      # STEP 2: Setup Terraform
 
       - name: Setup Terraform
         uses: hashicorp/setup-terraform@v3
         with:
           terraform_version: "1.10.5"
 
-      # STEP 3: Configure AWS OIDC
+      # Diagnostic: prints claims only, never the OIDC token.
+      - name: Debug GitHub OIDC Claims
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          RESPONSE=$(curl -fsS \
+            -H "Authorization: bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" \
+            "${ACTIONS_ID_TOKEN_REQUEST_URL}&audience=sts.amazonaws.com")
+
+          TOKEN=$(python3 -c \
+            'import json,sys; print(json.load(sys.stdin)["value"])' \
+            <<< "$RESPONSE")
+
+          TOKEN="$TOKEN" python3 - <<'PY'
+          import os
+          import json
+          import base64
+
+          token = os.environ["TOKEN"]
+          payload = token.split(".")[1]
+          payload += "=" * (-len(payload) % 4)
+
+          claims = json.loads(base64.urlsafe_b64decode(payload))
+
+          print("GitHub OIDC claims:")
+          print(json.dumps({
+              "iss": claims.get("iss"),
+              "aud": claims.get("aud"),
+              "sub": claims.get("sub")
+          }, indent=2))
+          PY
 
       - name: Configure AWS Credentials
         uses: aws-actions/configure-aws-credentials@v4
         with:
           role-to-assume: ${{ secrets.AWS_ROLE_ARN }}
           aws-region: ${{ vars.AWS_REGION }}
-
-      # STEP 4: Verify AWS Identity
+          role-session-name: GitHubActionsTerraformPlan
 
       - name: Verify AWS Identity
         run: aws sts get-caller-identity
 
-      # STEP 5: Terraform Format
-
       - name: Terraform Format
         run: terraform fmt -check -recursive
-
-      # STEP 6: Terraform Init
 
       - name: Terraform Init
         run: |
@@ -89,22 +101,14 @@ jobs:
             -backend-config="encrypt=true" \
             -backend-config="use_lockfile=true"
 
-      # STEP 7: Terraform Validate
-
       - name: Terraform Validate
         run: terraform validate
-
-      # STEP 8: Terraform Plan
 
       - name: Terraform Plan
         run: terraform plan -input=false -out=tfplan
 
-      # STEP 9: Generate Readable Plan
-
       - name: Generate Terraform Plan Report
         run: terraform show -no-color tfplan > tfplan.txt
-
-      # STEP 10: Upload Plan Artifact
 
       - name: Upload Terraform Plan
         uses: actions/upload-artifact@v4
@@ -115,18 +119,10 @@ jobs:
             tfplan.txt
           retention-days: 1
 
-  # ==================================
-  # JOB 2: APPROVAL AND APPLY
-  # ==================================
-
   terraform-apply:
-
     name: Approval and Terraform Apply
-
     needs: terraform-plan
-
     runs-on: ubuntu-latest
-
     environment: production
 
     defaults:
@@ -134,41 +130,62 @@ jobs:
         shell: bash
 
     steps:
-
-      # STEP 1: Checkout Repository
-
       - name: Checkout Repository
         uses: actions/checkout@v4
-
-      # STEP 2: Setup Terraform
 
       - name: Setup Terraform
         uses: hashicorp/setup-terraform@v3
         with:
           terraform_version: "1.10.5"
 
-      # STEP 3: Configure AWS Credentials
+      # Diagnostic for the production environment subject.
+      - name: Debug GitHub OIDC Claims
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          RESPONSE=$(curl -fsS \
+            -H "Authorization: bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" \
+            "${ACTIONS_ID_TOKEN_REQUEST_URL}&audience=sts.amazonaws.com")
+
+          TOKEN=$(python3 -c \
+            'import json,sys; print(json.load(sys.stdin)["value"])' \
+            <<< "$RESPONSE")
+
+          TOKEN="$TOKEN" python3 - <<'PY'
+          import os
+          import json
+          import base64
+
+          token = os.environ["TOKEN"]
+          payload = token.split(".")[1]
+          payload += "=" * (-len(payload) % 4)
+
+          claims = json.loads(base64.urlsafe_b64decode(payload))
+
+          print("GitHub OIDC claims:")
+          print(json.dumps({
+              "iss": claims.get("iss"),
+              "aud": claims.get("aud"),
+              "sub": claims.get("sub")
+          }, indent=2))
+          PY
 
       - name: Configure AWS Credentials
         uses: aws-actions/configure-aws-credentials@v4
         with:
           role-to-assume: ${{ secrets.AWS_ROLE_ARN }}
           aws-region: ${{ vars.AWS_REGION }}
-
-      # STEP 4: Verify AWS Identity
+          role-session-name: GitHubActionsTerraformApply
 
       - name: Verify AWS Identity
         run: aws sts get-caller-identity
-
-      # STEP 5: Download Terraform Plan
 
       - name: Download Terraform Plan
         uses: actions/download-artifact@v4
         with:
           name: terraform-plan
           path: .
-
-      # STEP 6: Terraform Init
 
       - name: Terraform Init
         run: |
@@ -179,36 +196,20 @@ jobs:
             -backend-config="encrypt=true" \
             -backend-config="use_lockfile=true"
 
-      # STEP 7: Apply Approved Plan
-
       - name: Terraform Apply
         run: terraform apply -input=false tfplan
 
-      # STEP 8: Terraform Outputs
-
       - name: Terraform Outputs
         run: |
-          echo "VPC ID:"
-          terraform output -raw vpc_id
-
-          echo "EC2 Instance ID:"
-          terraform output -raw ec2_instance_id
-
-          echo "Elastic IP:"
-          terraform output -raw elastic_ip
-
+          terraform output
           echo "Application URL:"
           terraform output -raw application_url
 
-          echo "S3 Bucket:"
-          terraform output -raw s3_bucket_name
-
-      # STEP 9: Validate Infrastructure
-
       - name: Validate Infrastructure
         run: |
-          echo "Checking EC2 instance..."
+          set -euo pipefail
 
+          echo "Checking EC2 instance..."
           INSTANCE_ID=$(terraform output -raw ec2_instance_id)
 
           aws ec2 describe-instances \
@@ -217,36 +218,29 @@ jobs:
             --output text
 
           echo "Checking Elastic IP..."
-
           EIP=$(terraform output -raw elastic_ip)
 
           aws ec2 describe-addresses \
             --public-ips "$EIP"
 
           echo "Checking S3 bucket..."
-
           BUCKET=$(terraform output -raw s3_bucket_name)
 
           aws s3api head-bucket \
             --bucket "$BUCKET"
 
           echo "Checking web server..."
-
           URL=$(terraform output -raw application_url)
 
           for attempt in {1..18}; do
-
             if curl --fail --silent --show-error \
               --max-time 10 "$URL" > /dev/null; then
-
               echo "Website is accessible: $URL"
               exit 0
-
             fi
 
             echo "Waiting for Nginx... attempt $attempt"
             sleep 10
-
           done
 
           echo "Website validation failed"
