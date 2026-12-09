@@ -367,7 +367,7 @@ cat > /var/www/html/index.html <<'HTML'
 <main>
     <section class="hero" id="home">
         <div class="hero-content">
-            <div class="tag">GUVI PROJECT 03 | DEVOPS AUTOMATION</div>
+            <div class="tag">AWS Infrastructure Automation Using Terraform & GitHub Actions</div>
 
             <h1>
                 Automating the Cloud with
@@ -534,7 +534,7 @@ cat > /var/www/html/index.html <<'HTML'
 
 <footer>
     <p>Built with <span>Terraform</span> | Powered by <span>AWS</span></p>
-    <p>GUVI Project 03 — AWS Infrastructure Automation</p>
+    <p>AWS Infrastructure Automation Using Terraform & GitHub Actions</p>
 </footer>
 
 </body>
