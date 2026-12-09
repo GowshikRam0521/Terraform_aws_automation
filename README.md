@@ -412,25 +412,6 @@ After deployment, verify the following resources in the AWS Management Console:
 | Web Server | Verify Nginx landing page |
 | Terraform State | Verify remote state in S3 |
 
-## 📸 Project Evidence
-
-The following screenshots should be included as deployment evidence:
-
-1. GitHub repository containing Terraform configuration.
-2. Terraform module folder structure.
-3. Successful Terraform format and validation.
-4. Successful Terraform plan.
-5. Terraform plan artifact uploaded to GitHub Actions.
-6. GitHub Environment manual approval.
-7. Successful Terraform Apply execution.
-8. Terraform outputs displayed in GitHub Actions.
-9. AWS VPC and subnet creation.
-10. AWS EC2 instance running.
-11. Elastic IP associated with EC2.
-12. S3 bucket with versioning and encryption enabled.
-13. IAM Role and Instance Profile.
-14. Working Nginx landing page in the browser.
-
 ## 🧹 Cleanup
 
 To avoid unnecessary AWS charges, destroy the infrastructure when it is no longer required.
