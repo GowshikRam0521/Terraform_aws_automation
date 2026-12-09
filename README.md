@@ -1,0 +1,465 @@
+# 🚀 AWS Infrastructure Automation Using Terraform & GitHub Actions
+
+## 📌 Project Overview
+
+**Project-03: AWS Infrastructure Automation Using Terraform & GitHub Actions**
+
+This project automates AWS infrastructure provisioning using Terraform and GitHub Actions CI/CD. It uses reusable Terraform modules, Amazon S3 for remote state management, and EC2 User Data to deploy a web server.
+
+## 🎯 Project Objectives
+
+- Automate AWS infrastructure provisioning using Terraform.
+- Create reusable Terraform modules for Networking and Compute.
+- Implement remote Terraform state using Amazon S3.
+- Enable Terraform state locking.
+- Deploy an EC2 web server using Terraform User Data.
+- Configure secure IAM roles and instance profiles.
+- Automate Terraform deployment using GitHub Actions.
+- Implement manual approval before Terraform Apply.
+- Display Terraform outputs after successful deployment.
+- Validate the deployed AWS infrastructure.
+
+## 🛠️ Technologies Used
+
+| Technology | Purpose |
+|---|---|
+| AWS | Cloud infrastructure provider |
+| Terraform | Infrastructure as Code |
+| GitHub | Source code management |
+| GitHub Actions | CI/CD automation |
+| Amazon VPC | Network isolation |
+| Amazon EC2 | Compute infrastructure |
+| Amazon S3 | Storage and Terraform remote state |
+| AWS IAM | Access and permission management |
+| Nginx | Web server |
+| Linux | EC2 operating system |
+
+## ☁️ AWS Infrastructure Resources
+
+The Terraform configuration provisions the following AWS resources:
+
+### 1. Networking
+
+- Amazon VPC
+- Two Public Subnets
+- Internet Gateway
+- Route Table
+- Route Table Associations
+- Security Group
+
+### 2. Compute
+
+- Amazon EC2 Instance
+- Elastic IP
+- IAM Role
+- IAM Instance Profile
+- EC2 User Data Configuration
+
+### 3. Storage
+
+An Amazon S3 bucket is provisioned with the following security configurations:
+
+- Versioning enabled
+- Server-side encryption enabled
+- Public access blocked
+- Secure Terraform remote state storage
+
+## 📂 Project Structure
+
+The repository follows a modular Terraform structure:
+
+```text
+Terraform_aws_automation/
+│
+├── .github/
+│   └── workflows/
+│       └── terraform.yml
+│
+├── modules/
+│   ├── networking/
+│   │   ├── main.tf
+│   │   ├── variables.tf
+│   │   └── outputs.tf
+│   │
+│   └── compute/
+│       ├── main.tf
+│       ├── variables.tf
+│       └── outputs.tf
+│
+├── main.tf
+├── variables.tf
+├── outputs.tf
+├── provider.tf
+├── backend.tf
+├── terraform.tfvars
+├── .gitignore
+├── .terraform.lock.hcl
+└── README.md
+```
+
+**Note:** The structure above represents the recommended organization. Adjust filenames to match your actual repository.
+
+## 🔧 Terraform Configuration
+
+### Terraform Modules
+
+The project uses reusable Terraform modules to organize infrastructure resources.
+
+**Networking Module**
+
+Responsible for creating:
+
+- VPC
+- Public Subnets
+- Internet Gateway
+- Route Table
+- Route Table Associations
+- Security Group
+
+**Compute Module**
+
+Responsible for creating:
+
+- EC2 Instance
+- Elastic IP
+- IAM Role
+- IAM Instance Profile
+- EC2 User Data
+
+The root Terraform configuration calls these modules to provision the complete infrastructure.
+
+### Terraform Variables
+
+Terraform variables make the infrastructure configurable without modifying the resource definitions.
+
+Important variables include:
+
+| Variable | Description |
+|---|---|
+| aws_region | AWS deployment region |
+| environment | Deployment environment |
+| project_name | Project identifier |
+| vpc_cidr | VPC CIDR block |
+| public_subnet_1_cidr | First public subnet CIDR |
+| public_subnet_2_cidr | Second public subnet CIDR |
+| instance_type | EC2 instance type |
+
+### Terraform Outputs
+
+The project defines outputs to display important infrastructure information.
+
+- VPC ID
+- EC2 Instance ID
+- Elastic IP
+- Application URL
+- S3 Bucket Name
+
+These outputs are displayed after successful Terraform deployment through GitHub Actions.
+
+## 🗄️ Remote State Management
+
+Terraform uses Amazon S3 to store its state file remotely.
+
+**Benefits:**
+
+- Centralized state management.
+- State persistence.
+- Better collaboration.
+- Protection against local state loss.
+- Version history through S3 versioning.
+
+Terraform-supported S3 state locking is configured to prevent concurrent state modifications.
+
+The state bucket is protected using encryption and public access blocking.
+
+**Important:** The Terraform state file must never be committed to GitHub because it can contain sensitive infrastructure information.
+
+## 🌐 EC2 Web Server Deployment
+
+The EC2 instance is configured automatically using Terraform User Data.
+
+During instance initialization, the User Data script:
+
+1. Updates the operating system packages.
+2. Installs Nginx.
+3. Starts the Nginx service.
+4. Enables the service on system startup.
+5. Creates a custom HTML landing page.
+6. Serves the landing page through the EC2 Elastic IP.
+
+The application can be accessed using:
+
+```text
+http://<ELASTIC_IP>
+```
+
+Replace `<ELASTIC_IP>` with the Elastic IP generated by Terraform.
+
+## 🔐 AWS Security Implementation
+
+Security is implemented using the following practices:
+
+**IAM Security**
+- IAM Role for EC2.
+- IAM Instance Profile.
+- Least-privilege IAM permissions.
+- No hardcoded AWS credentials.
+
+**Network Security**
+- Security Group with only required inbound access.
+- HTTP access for the web application.
+- SSH access restricted to an authorized IP address, if required.
+
+**S3 Security**
+- S3 bucket versioning.
+- Server-side encryption.
+- Public access protection.
+- Remote state protection.
+
+**GitHub Security**
+- GitHub Secrets for required sensitive configuration.
+- GitHub Actions OIDC authentication.
+- No hardcoded AWS access keys or secret keys.
+
+## ⚙️ GitHub Actions CI/CD Pipeline
+
+GitHub Actions automates the Terraform deployment lifecycle.
+
+The workflow is triggered automatically whenever changes are pushed to the configured GitHub branch. It can also be started manually using `workflow_dispatch`.
+
+### Pipeline Stages
+
+| Stage | Description |
+|---|---|
+| Checkout | Downloads the repository source code |
+| Format | Checks Terraform formatting |
+| Init | Initializes Terraform and backend |
+| Validate | Validates Terraform configuration |
+| Plan | Generates an execution plan |
+| Artifact | Uploads the Terraform plan |
+| Approval | Waits for authorized manual approval |
+| Apply | Applies the approved Terraform plan |
+| Outputs | Displays infrastructure outputs |
+| Validation | Verifies deployed infrastructure |
+
+### Pipeline Workflow
+
+```text
+Git Push
+   |
+   v
+GitHub Actions Trigger
+   |
+   v
+Checkout Repository
+   |
+   v
+terraform fmt -check
+   |
+   v
+terraform init
+   |
+   v
+terraform validate
+   |
+   v
+terraform plan -out=tfplan
+   |
+   v
+Upload Plan Artifact
+   |
+   v
+Manual Approval
+   |
+   v
+terraform apply tfplan
+   |
+   v
+terraform output
+   |
+   v
+Infrastructure Validation
+```
+
+### Manual Approval
+
+The GitHub Actions deployment uses a protected GitHub Environment to introduce a manual approval step before applying infrastructure changes.
+
+This ensures that Terraform plan changes can be reviewed before they are deployed to AWS.
+
+### AWS Authentication
+
+AWS authentication is configured using IAM Access Key and Secret Access Key stored securely in GitHub Secrets.
+
+## 🚀 Deployment Instructions
+
+### Prerequisites
+
+Install the following tools:
+
+- Git
+- Terraform
+- AWS CLI
+- GitHub account
+- AWS account
+
+### Step 1: Clone the Repository
+
+```bash
+git clone https://github.com/GowshikRam0521/Terraform_aws_automation.git
+```
+
+Navigate into the project directory:
+
+```bash
+cd Terraform_aws_automation
+```
+
+### Step 2: Configure AWS Authentication
+
+Configure AWS CLI if you need local Terraform access:
+
+```bash
+aws configure
+```
+
+Provide the required AWS credentials securely.
+
+For GitHub Actions, configure the AWS OIDC provider and IAM role instead of using long-term access keys.
+
+### Step 3: Configure Terraform Variables
+
+Update `terraform.tfvars` with the required configuration.
+
+Example:
+
+```hcl
+aws_region           = "ap-south-1"
+environment          = "dev"
+project_name         = "guvi-aws-project"
+vpc_cidr             = "10.0.0.0/16"
+public_subnet_1_cidr = "10.0.1.0/24"
+public_subnet_2_cidr = "10.0.2.0/24"
+```
+
+Set the remaining variables, such as the AMI ID and EC2 instance type, according to your Terraform configuration.
+
+### Step 4: Initialize Terraform
+
+```bash
+terraform init
+```
+
+### Step 5: Format Terraform Files
+
+```bash
+terraform fmt -recursive
+```
+
+### Step 6: Validate Terraform Configuration
+
+```bash
+terraform validate
+```
+
+### Step 7: Generate Terraform Plan
+
+```bash
+terraform plan
+```
+
+### Step 8: Apply Terraform Configuration
+
+For local deployment:
+
+```bash
+terraform apply
+```
+
+For automated deployment, push the changes to GitHub and use the GitHub Actions workflow with its manual approval process.
+
+### Step 9: View Terraform Outputs
+
+```bash
+terraform output
+```
+
+### Step 10: Access the Web Application
+
+Copy the Elastic IP from the Terraform outputs and open it in your browser:
+
+```text
+http://<ELASTIC_IP>
+```
+
+The custom Nginx landing page should be displayed.
+
+## 🔍 Infrastructure Validation
+
+After deployment, verify the following resources in the AWS Management Console:
+
+| Resource | Validation |
+|---|---|
+| VPC | Verify VPC creation |
+| Public Subnets | Verify both subnets |
+| Internet Gateway | Verify attachment to VPC |
+| Route Table | Verify internet route |
+| Security Group | Verify inbound and outbound rules |
+| EC2 Instance | Verify instance state is running |
+| Elastic IP | Verify association with EC2 |
+| S3 Bucket | Verify versioning and encryption |
+| IAM Role | Verify EC2 role and permissions |
+| Web Server | Verify Nginx landing page |
+| Terraform State | Verify remote state in S3 |
+
+## 📸 Project Evidence
+
+The following screenshots should be included as deployment evidence:
+
+1. GitHub repository containing Terraform configuration.
+2. Terraform module folder structure.
+3. Successful Terraform format and validation.
+4. Successful Terraform plan.
+5. Terraform plan artifact uploaded to GitHub Actions.
+6. GitHub Environment manual approval.
+7. Successful Terraform Apply execution.
+8. Terraform outputs displayed in GitHub Actions.
+9. AWS VPC and subnet creation.
+10. AWS EC2 instance running.
+11. Elastic IP associated with EC2.
+12. S3 bucket with versioning and encryption enabled.
+13. IAM Role and Instance Profile.
+14. Working Nginx landing page in the browser.
+
+## 🧹 Cleanup
+
+To avoid unnecessary AWS charges, destroy the infrastructure when it is no longer required.
+
+For local deployment:
+
+```bash
+terraform destroy
+```
+
+For GitHub Actions deployments, use an authorized Terraform destroy workflow or another controlled cleanup process.
+
+**Important:** Ensure that the remote state bucket and any required state files are handled carefully before deleting infrastructure.
+
+## 🎓 Learning Outcomes
+
+Through this project, I gained practical experience in:
+
+- Infrastructure as Code using Terraform.
+- AWS infrastructure provisioning.
+- Reusable Terraform modules.
+- Terraform remote state management.
+- S3 state locking.
+- EC2 automation using User Data.
+- IAM roles and least-privilege access.
+- GitHub Actions CI/CD automation.
+- Manual approval and deployment workflows.
+- Infrastructure validation and monitoring.
+
+---
+
+⭐ If you find this project useful, feel free to explore the repository and its implementation.
