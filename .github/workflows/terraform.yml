@@ -8,7 +8,6 @@ on:
   workflow_dispatch:
 
 permissions:
-  id-token: write
   contents: read
 
 concurrency:
@@ -40,7 +39,6 @@ jobs:
     runs-on: ubuntu-latest
 
     permissions:
-      id-token: write
       contents: read
 
     defaults:
@@ -57,49 +55,23 @@ jobs:
         with:
           terraform_version: "1.10.5"
 
-      # Diagnose GitHub OIDC identity
-      - name: Debug GitHub OIDC Claims
-        run: |
-          set -euo pipefail
-
-          RESPONSE=$(curl -fsS \
-            -H "Authorization: bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" \
-            "${ACTIONS_ID_TOKEN_REQUEST_URL}&audience=sts.amazonaws.com")
-
-          TOKEN=$(echo "$RESPONSE" | jq -r '.value')
-
-          TOKEN="$TOKEN" python3 - <<'PY'
-          import os
-          import json
-          import base64
-
-          token = os.environ["TOKEN"]
-          payload = token.split(".")[1]
-          payload += "=" * (-len(payload) % 4)
-
-          claims = json.loads(base64.urlsafe_b64decode(payload))
-
-          print(json.dumps({
-              "iss": claims.get("iss"),
-              "aud": claims.get("aud"),
-              "sub": claims.get("sub")
-          }, indent=2))
-          PY
-
-      # AWS OIDC authentication
+      # AWS Authentication using IAM Access Keys
       - name: Configure AWS Credentials
         uses: aws-actions/configure-aws-credentials@v4
         with:
-          role-to-assume: ${{ secrets.AWS_ROLE_ARN }}
+          aws-access-key-id: ${{ secrets.AWS_ACCESS_KEY_ID }}
+          aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
           aws-region: ${{ vars.AWS_REGION }}
-          role-session-name: GitHubActionsTerraformPlan
 
+      # Verify AWS Authentication
       - name: Verify AWS Identity
         run: aws sts get-caller-identity
 
+      # Terraform Formatting
       - name: Terraform Format
         run: terraform fmt -check -recursive
 
+      # Terraform Initialization
       - name: Terraform Init
         run: |
           terraform init \
@@ -109,15 +81,19 @@ jobs:
             -backend-config="encrypt=true" \
             -backend-config="use_lockfile=true"
 
+      # Terraform Validation
       - name: Terraform Validate
         run: terraform validate
 
+      # Terraform Plan
       - name: Terraform Plan
         run: terraform plan -input=false -out=tfplan
 
+      # Generate Terraform Plan Report
       - name: Generate Terraform Plan Report
         run: terraform show -no-color tfplan > tfplan.txt
 
+      # Upload Terraform Plan Artifact
       - name: Upload Terraform Plan
         uses: actions/upload-artifact@v4
         with:
@@ -135,10 +111,11 @@ jobs:
     name: Approval and Terraform Apply
     needs: terraform-plan
     runs-on: ubuntu-latest
+
+    # Manual approval before deployment
     environment: production
 
     permissions:
-      id-token: write
       contents: read
 
     defaults:
@@ -155,51 +132,26 @@ jobs:
         with:
           terraform_version: "1.10.5"
 
-      # Diagnose production environment identity
-      - name: Debug GitHub OIDC Claims
-        run: |
-          set -euo pipefail
-
-          RESPONSE=$(curl -fsS \
-            -H "Authorization: bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" \
-            "${ACTIONS_ID_TOKEN_REQUEST_URL}&audience=sts.amazonaws.com")
-
-          TOKEN=$(echo "$RESPONSE" | jq -r '.value')
-
-          TOKEN="$TOKEN" python3 - <<'PY'
-          import os
-          import json
-          import base64
-
-          token = os.environ["TOKEN"]
-          payload = token.split(".")[1]
-          payload += "=" * (-len(payload) % 4)
-
-          claims = json.loads(base64.urlsafe_b64decode(payload))
-
-          print(json.dumps({
-              "iss": claims.get("iss"),
-              "aud": claims.get("aud"),
-              "sub": claims.get("sub")
-          }, indent=2))
-          PY
-
+      # AWS Authentication using IAM Access Keys
       - name: Configure AWS Credentials
         uses: aws-actions/configure-aws-credentials@v4
         with:
-          role-to-assume: ${{ secrets.AWS_ROLE_ARN }}
+          aws-access-key-id: ${{ secrets.AWS_ACCESS_KEY_ID }}
+          aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
           aws-region: ${{ vars.AWS_REGION }}
-          role-session-name: GitHubActionsTerraformApply
 
+      # Verify AWS Authentication
       - name: Verify AWS Identity
         run: aws sts get-caller-identity
 
+      # Download Approved Terraform Plan
       - name: Download Terraform Plan
         uses: actions/download-artifact@v4
         with:
           name: terraform-plan
           path: .
 
+      # Terraform Initialization
       - name: Terraform Init
         run: |
           terraform init \
@@ -209,9 +161,11 @@ jobs:
             -backend-config="encrypt=true" \
             -backend-config="use_lockfile=true"
 
+      # Terraform Apply
       - name: Terraform Apply
         run: terraform apply -input=false tfplan
 
+      # Terraform Outputs
       - name: Terraform Outputs
         run: |
           echo "========== TERRAFORM OUTPUTS =========="
@@ -220,6 +174,7 @@ jobs:
           echo "========== APPLICATION URL =========="
           terraform output -raw application_url
 
+      # Infrastructure Validation
       - name: Validate Infrastructure
         run: |
           set -euo pipefail
